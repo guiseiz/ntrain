@@ -7,6 +7,7 @@
 #include "render.h"
 #include "app_config.h"
 #include "schedule.h"
+#include "calendar_schedule.h"
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -36,25 +37,32 @@ int main(int argc,char**argv){
         if(ok){out["source_matches"]=restored.source==saved.source;out["updated"]=restored.updated;out["valid"]=restored.valid;
             for(int i=0;i<restored.count;i++){auto e=out["events"].add<JsonObject>();const auto& event=restored.events[i];e["title"]=event.title;e["start"]=event.start;e["end"]=event.end;e["all_day"]=event.allDay;e["identity_matches"]=event.identity==saved.events[i].identity;}}
     }else if(cmd=="agendas"){
-        JsonDocument input;deserializeJson(input,read(argv[2]));CalendarCache caches[2];
+        JsonDocument input;deserializeJson(input,read(argv[2]));CalendarCache caches[2];Retry retries[2];
         c.calendarUrl="https://calendar.google.com/calendar/ical/one/public/basic.ics";
         c.calendarUrl2="https://calendar.google.com/calendar/ical/two/public/basic.ics";
         for(JsonObject update:input["updates"].as<JsonArray>()){
             int index=update["source"];if(index<0||index>1)return 2;
             std::string error;Snapshot parsed;bool ok=parseCalendar(read(update["path"]),update["now"].as<int64_t>(),parsed,error);
+            int64_t completed=update["completed"].is<int64_t>()?update["completed"].as<int64_t>():update["now"].as<int64_t>();
             if(ok){saveAgenda(caches[index],parsed,calendarUrlAt(c,index));
+                int interval=activeAt(completed,c)?c.calendarSeconds:std::max(c.calendarSeconds,c.nightSeconds);
+                retries[index].success(completed,interval);
+                retries[index].next=calendarRefreshAt(caches[index],completed,interval);
                 if(input["persist"].as<bool>()){
                     auto bytes=encodeAgenda(caches[index]);CalendarCache restored;
                     if(!decodeAgenda(bytes.data(),bytes.size(),restored))return 2;
                     caches[index]=restored;
                 }
-            }
+            }else retries[index].failure(completed,c.calendarSeconds,update["retry_after"]|0);
             out["accepted"].add(ok);
         }
         if(input["clear_second"].as<bool>())c.calendarUrl2.clear();
         if(input["change_second"].as<bool>())c.calendarUrl2+="changed";
         if(input["trains_only"].as<bool>())c.displayMode="trains";
         if(input["display_now"].is<int64_t>())now=input["display_now"].as<int64_t>();
+        int64_t drawnAt=input["drawn_at"].is<int64_t>()?input["drawn_at"].as<int64_t>():now;
+        out["expire_before_network"]=agendaExpiredSinceDraw(caches,c,drawnAt,now+DISPLAY_REFRESH_SECONDS);
+        for(int i=0;i<2;i++)out["next_fetch"].add(retries[i].next);
         mergeAgendas(caches,c,now,s);out["updated"]=s.calendarUpdated;out["valid"]=s.calendarValid;out["incomplete"]=s.calendarIncomplete;
         for(int i=0;i<s.eventCount;i++){auto e=out["events"].add<JsonObject>();e["title"]=s.events[i].title;e["start"]=s.events[i].start;e["end"]=s.events[i].end;e["all_day"]=s.events[i].allDay;}
     }else if(cmd=="transit"){

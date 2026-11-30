@@ -17,6 +17,7 @@
 #include "agenda_storage.h"
 #include "render.h"
 #include "schedule.h"
+#include "calendar_schedule.h"
 #include "network.h"
 
 using namespace home;
@@ -37,6 +38,7 @@ constexpr const char* CAL_RETRY_KEYS[]={"c0next","c1next"};
 RTC_DATA_ATTR int64_t apiPause=0;
 RTC_DATA_ATTR bool previousWifi=false;
 RTC_DATA_ATTR int64_t lastClockSync=0;
+RTC_DATA_ATTR int64_t agendaDrawnAt=0;
 Config config;
 uint8_t* framebuffer=nullptr;
 std::atomic<int> wifiReason{0};
@@ -107,10 +109,11 @@ void serialSetup(uint32_t milliseconds){
                 if(line=="PING"){Serial.println("NTRAIN_READY_V1");Serial.println("NTRAIN_WIFI_SETUP_V1");}
                 else if(line=="STATUS"){
                     JsonDocument status;status["clock"]=time(nullptr);
-                    status["firmware_version"]="0.1.5";
+                    status["firmware_version"]="0.1.6";
                     status["capabilities"].add("transit-rows-v1");
                     status["capabilities"].add("display-modes-v1");
                     status["display_mode"]=config.displayMode;
+                    status["agenda_drawn_at"]=agendaDrawnAt;
                     for(int i=0;i<2;i++){
                         auto source=status["calendars"].add<JsonObject>();
                         source["configured"]=!calendarUrlAt(config,i).empty();source["cached_events"]=calendars[i].count;
@@ -161,6 +164,7 @@ int batteryMv(){
 }
 void draw(const View&view){
     Canvas canvas(framebuffer);render(canvas,snapshot,config,view,&trains);
+    agendaDrawnAt=view.now;
     uint32_t hash=fingerprint(framebuffer,48000);
     if(hash==previousFrame){Serial.println("DISPLAY_UNCHANGED");return;}
     // GPIO8 is the shared SPI MISO pin. Explicit mapping avoids the Arduino 2.x
@@ -171,6 +175,16 @@ void draw(const View&view){
     display.firstPage();do {display.fillScreen(GxEPD_WHITE);display.drawBitmap(0,0,framebuffer,800,480,GxEPD_BLACK);}while(display.nextPage());
     display.hibernate();panelSPI.end();previousFrame=hash;
     Serial.printf("DISPLAY_REFRESHED hash=%08x heap=%u psram=%u stack_free=%u\n",hash,ESP.getFreeHeap(),ESP.getFreePsram(),uxTaskGetStackHighWaterMark(nullptr));
+}
+void expireAgendaBeforeNetwork(View& view,bool hasClock){
+    if(!hasClock)return;
+    int64_t now=time(nullptr),displayAt=now+DISPLAY_REFRESH_SECONDS;
+    if(!agendaExpiredSinceDraw(calendars,config,agendaDrawnAt,displayAt))return;
+    // Removing an ended event must not wait for Wi-Fi, TLS or either feed. Keep
+    // the retained train numbers and advance only the agenda using local data.
+    mergeAgendas(calendars,config,now,snapshot);expire(snapshot,displayAt);
+    view.now=displayAt;draw(view);
+    Serial.printf("AGENDA_EXPIRED at=%lld remaining=%d\n",now,snapshot.eventCount);
 }
 void sleepFor(int seconds){
     WiFi.disconnect(false,false);WiFi.mode(WIFI_OFF);
@@ -193,7 +207,7 @@ void setup(){
     prefs.begin("ntrain",false);
     bool cold=esp_sleep_get_wakeup_cause()!=ESP_SLEEP_WAKEUP_TIMER&&esp_sleep_get_wakeup_cause()!=ESP_SLEEP_WAKEUP_EXT1;
     if(rtcMagic!=0x4e545234||cold){
-        snapshot=Snapshot{};trains=TrainBoard{};lastTrainCache=0;transitRetry=Retry{};wifiRetry=Retry{};previousFrame=0;previousWifi=false;rtcMagic=0x4e545234;
+        snapshot=Snapshot{};trains=TrainBoard{};lastTrainCache=0;transitRetry=Retry{};wifiRetry=Retry{};previousFrame=0;previousWifi=false;agendaDrawnAt=0;rtcMagic=0x4e545234;
         snapshot.transitMock=snapshot.calendarMock=false;
         // Independent source caches survive failures, deep sleep and power loss.
         for(int i=0;i<2;i++){
@@ -243,8 +257,9 @@ void setup(){
     bool needTime=!hasClock||now-lastClockSync>86400;
     bool wantsNetwork=(needTransit||needCalendar||needTime)&&(!hasClock||wifiRetry.due(now));
     View view;view.now=now;view.wifi=previousWifi;view.quiet=!active;view.batteryMv=batteryMv();
-    // Keep the last image visible while fetching. Commit one complete new frame
-    // after the request finishes instead of clearing still-valid times first.
+    expireAgendaBeforeNetwork(view,hasClock);
+    // Other updates commit one complete frame after fetching. Train numbers are
+    // retained throughout; event expiry alone can advance the agenda beforehand.
     if(wantsNetwork){
         previousWifi=view.wifi=joinWifi(config);
         if(view.wifi){
@@ -256,6 +271,8 @@ void setup(){
             }
             now=time(nullptr);view.now=now;
             if(hasClock){
+                expireAgendaBeforeNetwork(view,hasClock);
+                now=time(nullptr);
                 active=activeAt(now,config);view.quiet=!active;
                 int64_t due=std::max(apiPause,transitRetry.next);
                 if(active&&!config.apiKey.empty()&&now<due&&due-now<=NETWORK_WAKE_LEAD){
@@ -296,12 +313,15 @@ void setup(){
                     auto response=getHttps(url,CALENDAR_MAX_BYTES);std::string parseError;
                     std::unique_ptr<Snapshot> parsed(new Snapshot);
                     if(response.ok()&&parseCalendar(response.body,time(nullptr),*parsed,parseError)){
-                        retry.success(time(nullptr),active?config.calendarSeconds:std::max(config.calendarSeconds,config.nightSeconds));
                         saveAgenda(calendars[i],*parsed,url);
+                        int64_t fetchedAt=time(nullptr);
+                        int interval=activeAt(fetchedAt,config)?config.calendarSeconds:std::max(config.calendarSeconds,config.nightSeconds);
+                        retry.success(fetchedAt,interval);
+                        retry.next=calendarRefreshAt(calendars[i],fetchedAt,interval);
                         auto stored=encodeAgenda(calendars[i]);
                         if(stored.empty()||prefs.putBytes(CAL_CACHE_KEYS[i],stored.data(),stored.size())!=stored.size())Serial.printf("CALENDAR_CACHE_ERROR source=%d\n",i+1);
                         else Serial.printf("CALENDAR_CACHE_SAVED source=%d bytes=%u\n",i+1,unsigned(stored.size()));
-                        Serial.printf("CALENDAR_OK source=%d events=%d bytes=%u\n",i+1,calendars[i].count,unsigned(response.body.size()));
+                        Serial.printf("CALENDAR_OK source=%d events=%d bytes=%u updated=%lld next=%lld\n",i+1,calendars[i].count,unsigned(response.body.size()),calendars[i].updated,retry.next);
                     }else{
                         retry.failure(time(nullptr),config.calendarSeconds,response.retryAfter);
                         view.error=parseError.empty()?"Calendar update unavailable":parseError;
@@ -314,6 +334,7 @@ void setup(){
         WiFi.disconnect(false,false);WiFi.mode(WIFI_OFF);
     }
     now=time(nullptr);mergeAgendas(calendars,config,now,snapshot);view.now=hasClock?now+DISPLAY_REFRESH_SECONDS:0;
+    for(int i=0;i<2;i++)if(calendarEnabled(config,i))Serial.printf("CALENDAR_STATE source=%d updated=%lld next=%lld failures=%d\n",i+1,calendars[i].updated,calendarRetry[i].next,calendarRetry[i].failures);
     Serial.printf("AGENDA_READY first=%d second=%d merged=%d incomplete=%d\n",calendars[0].count,calendars[1].count,snapshot.eventCount,snapshot.calendarIncomplete);
     Serial.printf("DEVICE_STATUS now=%lld live=%d wifi=%d active=%d battery_mv=%d battery_pct=%d wake=%d reset=%d\n",now,!snapshot.transitMock,view.wifi,active,view.batteryMv,batteryPercent(view.batteryMv),int(esp_sleep_get_wakeup_cause()),int(esp_reset_reason()));
     if(!hasClock){snapshot.eventCount=0;snapshot.calendarValid=0;}

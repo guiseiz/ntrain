@@ -14,10 +14,10 @@ You need a monochrome reTerminal E1001, a USB **data** cable, Node.js 22 or late
 
 **Preview release:** browser firmware installation, reconnection and Wi-Fi scanning have passed on physical hardware. The complete first-time provisioning flow still needs validation. See the [validation record](docs/INSTALLER_VALIDATION.md).
 
-Run the installer directly from this project's [GitHub release](https://github.com/guiseiz/ntrain/releases/tag/v0.1.5):
+Run the installer directly from this project's [GitHub release](https://github.com/guiseiz/ntrain/releases/tag/v0.1.6):
 
 ```sh
-npx --yes --package=https://github.com/guiseiz/ntrain/releases/download/v0.1.5/ntrain-setup-0.1.5.tgz ntrain-setup
+npx --yes --package=https://github.com/guiseiz/ntrain/releases/download/v0.1.6/ntrain-setup-0.1.6.tgz ntrain-setup
 ```
 
 Or clone the source:
@@ -33,7 +33,7 @@ The prebuilt installer and firmware are included. End users do **not** need `npm
 From a downloaded release package:
 
 ```sh
-npx --yes --package=./ntrain-setup-0.1.5.tgz ntrain-setup
+npx --yes --package=./ntrain-setup-0.1.6.tgz ntrain-setup
 ```
 
 This uses the package attached to our GitHub release. It is not published to the npm registry under the unscoped `ntrain-setup` name.
@@ -57,7 +57,7 @@ The installer verifies firmware hashes, checks the ESP32-S3 and 32 MB flash, and
 
 - Both transit rows use one official 511 GTFS-Realtime Trip Updates request every **61 seconds** during active hours. Use a dedicated key; other apps sharing that key consume the same quota.
 - The route dropdown is a bundled snapshot of SFMTA’s official GTFS catalog. It uses each stop’s public `stop_code`, matching the five-digit 511 stop IDs. The catalog does not use your API key. Timetables and temporary stops can change; see [catalog refresh instructions](docs/RELEASING.md).
-- Calendars refresh every 15 minutes during active hours. Events from both feeds are sorted together; duplicate invitations appear once. The next six ongoing/upcoming events within seven days are shown.
+- Each calendar refreshes every 15 minutes during active hours, every 30 minutes overnight, and sooner when one of its events ends. Finished events disappear locally before network requests, including while offline. Events from both feeds are sorted together; duplicate invitations appear once. The next six ongoing/upcoming events within seven days are shown.
 - The display keeps its last received train numbers through empty or failed responses, with arrival clocks and freshness labels. Retained values can be old; always check the timestamp.
 - The device sleeps after updating. E-paper retains the image while asleep. The green right button wakes it, subject to request deadlines. Battery runtime has not been measured for this refresh frequency.
 

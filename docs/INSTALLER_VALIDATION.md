@@ -1,6 +1,15 @@
 # Installer validation
 
-Checks recorded through November 22, 2026. This record distinguishes software, browser flashing and direct USB checks from complete first-time provisioning.
+Checks recorded through November 30, 2026. This record distinguishes software, browser flashing and direct USB checks from complete first-time provisioning.
+
+## Version 0.1.6 calendar event-end refresh — November 30, 2026
+
+- Each source now schedules its next successful-fetch follow-up at the earlier of the background interval and its next event end. Failure backoff and Retry-After remain independent, preventing expired cached events from causing repeated immediate requests.
+- Finished cached events are removed before Wi-Fi/network work, with another expiry check after association/clock synchronization. The shared renderer keeps received train numbers and shows the next ongoing/upcoming events. The existing event-end wake deadline still applies offline and overnight. The current time is read again after a panel redraw before reserving the next 511 request, preserving the 61-second minimum.
+- 160 native/Python tests and 18 installer tests pass. Added coverage includes per-source event deadlines, regular background checks, three-second panel allowance, failed event-end fetches, no repeat redraw/request loops, local-midnight all-day expiry, disabled/changed calendars, events ending during parsing, and multiple days offline. The ESP32-S3 firmware builds successfully.
+- Both configured Google feeds returned HTTP 200 and parsed successfully during a private, read-only host diagnostic. No event titles, feed URLs or credentials were included in logs or package files. This does not establish the cause of the reported multi-day device stall.
+- No USB serial device was available, so this update has not been installed or checked on the physical display. New calendar timing/failure diagnostics will help distinguish source failures from a stopped device when it is connected.
+- Rebuilt the installer firmware, browser assets and source archive. The 29-file package allowlist and firmware-integrity checks pass. A separate rendered setup page shows version 0.1.6 and the updated event-end/background refresh guidance without browser errors; no credentials or device settings were entered or changed.
 
 ## Version 0.1.5 shared heading and arrival hierarchy — November 22, 2026
 
