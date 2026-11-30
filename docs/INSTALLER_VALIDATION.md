@@ -10,6 +10,7 @@ Checks recorded through November 30, 2026. This record distinguishes software, b
 - Both configured Google feeds returned HTTP 200 and parsed successfully during a private, read-only host diagnostic. No event titles, feed URLs or credentials were included in logs or package files. This does not establish the cause of the reported multi-day device stall.
 - No USB serial device was available, so this update has not been installed or checked on the physical display. New calendar timing/failure diagnostics will help distinguish source failures from a stopped device when it is connected.
 - Rebuilt the installer firmware, browser assets and source archive. The 29-file package allowlist and firmware-integrity checks pass. A separate rendered setup page shows version 0.1.6 and the updated event-end/background refresh guidance without browser errors; no credentials or device settings were entered or changed.
+- [GitHub release validation](https://github.com/guiseiz/ntrain/actions/runs/46465943588) passed. The downloaded 0.1.6 package passed checksum, 29-file allowlist, all four firmware hashes, 153 source-file comparisons and private-credential exclusion; its CLI reports 0.1.6. Published application: **1,343,216 bytes**, SHA-256 `706df869a7e9eb3ce5a89fa9ea7a7174143688d744affcfaaf64506842f49684`. Installer archive SHA-256: `8ea3c34a71ed60b0bffc0f4a17f9a0e9452b88fa16004419261b1db6e0463c85`.
 
 ## Version 0.1.5 shared heading and arrival hierarchy — November 22, 2026
 
