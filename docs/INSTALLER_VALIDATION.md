@@ -1,6 +1,14 @@
 # Installer validation
 
-Checks recorded through November 30, 2026. This record distinguishes software, browser flashing and direct USB checks from complete first-time provisioning.
+Checks recorded through December 3, 2026. This record distinguishes software, browser flashing and direct USB checks from complete first-time provisioning.
+
+## Version 0.1.6 direct USB validation — December 3, 2026
+
+- The connected display was still running 0.1.2. Both calendar caches had already refreshed after USB connection, before inspection. Checksummed superseded cache records retained an older multi-day gap, but no contemporaneous failure log was available to establish its cause. Raw logs, flash backups and event data remain private and excluded from the repository/package.
+- Backed up the 20 KiB settings partition, then installed only the application region from the verified published 0.1.6 installer. Esptool verified the written data hash. Application: **1,343,216 bytes**, SHA-256 `706df869a7e9eb3ce5a89fa9ea7a7174143688d744affcfaaf64506842f49684`. No settings partition was written by the updater.
+- Requested a calendar refresh without changing configuration. Both HTTPS feeds parsed and saved successfully; their independent compact caches contained 16 and 7 events and occupied 704 and 380 bytes. Two subsequent automatic timer wakes reported live mode, connected Wi-Fi, zero calendar failure counts, successful display refreshes, and both transit directions. The observed transit attempts were 61 seconds apart.
+- A readback of the settings partition confirmed the saved configuration was byte-for-byte unchanged. A subsequent full restart reported firmware 0.1.6 and restored both caches with the same fresh timestamps and event counts.
+- The battery measurement rose from 3.252 V on the initial observation to 3.523 V during USB operation. This is evidence of a low initial reading, not proof of the earlier calendar-stall cause or a calibrated capacity measurement. Battery-only operation and a real event-end transition have not yet been observed in this session.
 
 ## Version 0.1.6 calendar event-end refresh — November 30, 2026
 
